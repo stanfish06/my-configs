@@ -115,7 +115,7 @@ run = "curl -LsSf https://hf.co/cli/install.sh | bash"
 description = "Install/upgrade gh extensions"
 run = """
 installed=$(gh extension list)
-for repo in dlvhdr/gh-dash gennaro-tedesco/gh-f gennaro-tedesco/gh-s yusukebe/gh-markdown-preview; do
+for repo in dlvhdr/gh-dash gennaro-tedesco/gh-f gennaro-tedesco/gh-s yusukebe/gh-markdown-preview github/gh-stack; do
   echo "$installed" | grep -q "$repo" || gh extension install "$repo"
 done
 gh extension upgrade --all
