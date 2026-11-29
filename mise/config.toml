@@ -112,6 +112,10 @@ run = "curl -fsSL https://terminal-browser.sh/install | bash"
 description = "Install/upgrade huggingface cli via native installer"
 run = "curl -LsSf https://hf.co/cli/install.sh | bash"
 
+[tasks.gws-install]
+description = "Install/upgrade the Google Workspace command-line interface via native installer"
+run = "curl -fsSL https://dl.google.com/workspace-cli/install.sh | bash"
+
 [tasks.gh-extensions-install]
 description = "Install/upgrade gh extensions"
 run = """
