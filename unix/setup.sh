@@ -63,7 +63,8 @@ Commands:
 
 Clean Options (passed through to system/clean-disk.sh):
   --trash           Also empty the trash (permanently deletes)
-  --containers      Also prune dangling docker/podman images
+  --containers      Also remove stopped containers, dangling images and docker build cache (volumes are listed, never removed)
+  --dev[=DAYS]      Also remove ignored node_modules/.venv/target/.lake/py caches in ~/Git repos idle for DAYS (default 30)
 
 Examples:
   $0 full                    # Install everything
@@ -74,6 +75,7 @@ Examples:
   $0 libraries x11           # Install X11 libraries only
   $0 clean --dry-run         # Preview what cleanup would remove
   $0 clean --trash           # Clean up disk space and empty the trash
+  $0 clean --dev=14 --dry-run  # Preview dev artifact removal in repos idle for 14 days
   $0 status                  # Show what's installed
 
 Commands marked "Linux only" exit successfully with a note on macOS.
