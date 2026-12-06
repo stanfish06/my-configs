@@ -118,3 +118,6 @@ unset _u
 if [ -n "$REX_BIN_DIR" ]; then
     export PATH="$REX_BIN_DIR:$PATH"
 fi
+
+# worktrunk shell integration
+if command -v wt > /dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
