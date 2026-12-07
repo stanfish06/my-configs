@@ -24,6 +24,7 @@ stylua = "latest"
 shellcheck = "latest"
 "aqua:LuaLS/lua-language-server" = "latest"
 "npm:markdown-toc" = "latest"
+lefthook = "latest"
 # standalone cli tools
 starship = "latest"
 atuin = "latest"
