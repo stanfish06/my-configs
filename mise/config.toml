@@ -140,7 +140,12 @@ mise run tpm-install
 [hooks]
 postinstall = { task = "install-missing" }
 
+# "nightly" never looks outdated to `mise upgrade`, so force a reinstall to get the current build
+[tasks.neovim-nightly-install]
+description = "Reinstall neovim nightly to get the current build"
+run = "mise install --force neovim@nightly"
+
 [tasks.upgrade-all]
 description = "Upgrade all tools"
 depends = ["claude-install", "tpm-install", "fx-install", "cursor-install", "herdr-install", "gh-extensions-install"]
-run = ["mise upgrade", "mise prune --yes"]
+run = ["mise upgrade", "mise prune --yes", "mise run neovim-nightly-install"]
