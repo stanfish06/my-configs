@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PORT="${EXCALIDRAW_PORT:-3737}"
+HOST="${EXCALIDRAW_HOST:-127.0.0.1}"
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/excalidraw-serve"
+EXCALIDRAW_VERSION="0.18.1"
+REACT_VERSION="19"
+SAVE_DELAY_MS=400
+
+info() { echo "[info] $*" >&2; }
+die() { echo "[error] $*" >&2; exit 1; }
+
+usage() {
+    cat <<EOF
+Usage: excalidraw-serve [file]
+
+Edit a local .excalidraw file in the browser. Edits save back to the file.
+The file defaults to drawing.excalidraw and is created on the first edit.
+
+  EXCALIDRAW_PORT   port (default 3737)
+  EXCALIDRAW_HOST   bind address (default 127.0.0.1)
+EOF
+}
+
+case "${1:-}" in
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 1 ;;
+esac
+[[ $# -le 1 ]] || { usage >&2; exit 1; }
+
+command -v bun >/dev/null || die "bun not found; run: mise install bun"
+
+name="${1:-drawing.excalidraw}"
+dir="$(cd "$(dirname "$name")" 2>/dev/null && pwd)" || die "no such directory: $(dirname "$name")"
+SCENE_FILE="$dir/$(basename "$name")"
+[[ ! -d $SCENE_FILE ]] || die "is a directory: $SCENE_FILE"
+
+mkdir -p "$APP_DIR"
+cat >"$APP_DIR/package.json.new" <<EOF
+{
+  "private": true,
+  "dependencies": {
+    "@excalidraw/excalidraw": "$EXCALIDRAW_VERSION",
+    "react": "$REACT_VERSION",
+    "react-dom": "$REACT_VERSION"
+  }
+}
+EOF
+
+cat >"$APP_DIR/index.html" <<'EOF'
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Excalidraw</title>
+    <style>body { margin: 0; }</style>
+    <script>window.EXCALIDRAW_ASSET_PATH = "/";</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./app.tsx"></script>
+  </body>
+</html>
+EOF
+
+cat >"$APP_DIR/app.tsx" <<EOF
+import { Excalidraw, serializeAsJSON } from "@excalidraw/excalidraw";
+import "@excalidraw/excalidraw/index.css";
+import type { ExcalidrawImperativeAPI, ExcalidrawProps } from "@excalidraw/excalidraw/types";
+import { createRoot } from "react-dom/client";
+
+const SAVE_DELAY_MS = $SAVE_DELAY_MS;
+EOF
+cat >>"$APP_DIR/app.tsx" <<'EOF'
+
+const res = await fetch("/scene");
+const scene = res.status === 204 ? null : await res.json();
+const sceneId = res.headers.get("x-scene")!;
+
+let api: ExcalidrawImperativeAPI | undefined;
+let saved: string | undefined;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let pending: (() => string) | undefined;
+let queue = Promise.resolve();
+
+async function save() {
+  if (!pending) return;
+  const body = pending();
+  pending = undefined;
+  if (body === saved) return;
+  try {
+    const put = await fetch("/scene", { method: "PUT", body, headers: { "x-scene": sceneId } });
+    if (!put.ok) throw new Error(await put.text());
+    saved = body;
+  } catch (err) {
+    api?.setToast({ message: "Not saved: " + String(err), duration: Infinity, closable: true });
+  }
+}
+
+const flush = () => {
+  clearTimeout(timer);
+  queue = queue.then(save);
+};
+
+const onChange: ExcalidrawProps["onChange"] = (elements, appState, files) => {
+  const serialize = () => serializeAsJSON(elements, appState, files, "local");
+  if (saved === undefined) {
+    saved = serialize();
+    return;
+  }
+  pending = serialize;
+  clearTimeout(timer);
+  timer = setTimeout(flush, SAVE_DELAY_MS);
+};
+
+document.addEventListener("visibilitychange", () => document.hidden && flush());
+window.addEventListener("beforeunload", (event) => {
+  if (pending && pending() !== saved) {
+    flush();
+    event.preventDefault();
+  }
+});
+
+createRoot(document.getElementById("root")!).render(
+  <div style={{ height: "100vh" }}>
+    <Excalidraw
+      autoFocus
+      handleKeyboardGlobally
+      initialData={{ ...scene, scrollToContent: true }}
+      excalidrawAPI={(a) => { api = a; }}
+      onChange={onChange}
+    />
+  </div>,
+);
+EOF
+
+cat >"$APP_DIR/server.ts" <<'EOF'
+import { join, normalize } from "node:path";
+
+const sceneFile = process.env.SCENE_FILE!;
+const sceneId = encodeURIComponent(sceneFile);
+const headers = { "x-scene": sceneId, "cache-control": "no-store" };
+const dist = join(import.meta.dir, "dist");
+const fonts = join(import.meta.dir, "node_modules/@excalidraw/excalidraw/dist/prod/fonts");
+
+const serve = async (root: string, path: string) => {
+  const asset = Bun.file(join(root, normalize("/" + decodeURIComponent(path))));
+  return (await asset.exists()) ? new Response(asset) : new Response("not found", { status: 404 });
+};
+
+if (await Bun.file(sceneFile).exists()) {
+  try {
+    const scene = await Bun.file(sceneFile).json();
+    if (!Array.isArray(scene?.elements)) throw new Error("no elements array");
+  } catch (err) {
+    console.error("[error] not an excalidraw file: " + sceneFile + " (" + err + ")");
+    process.exit(1);
+  }
+}
+
+try {
+  const server = Bun.serve({
+    hostname: process.env.HOST,
+    port: Number(process.env.PORT),
+    reusePort: false,
+    routes: {
+      "/": () => serve(dist, "index.html"),
+      "/fonts/*": (req) => serve(fonts, new URL(req.url).pathname.slice(6)),
+      "/*": (req) => serve(dist, new URL(req.url).pathname),
+      "/scene": {
+        GET: async () => {
+          const file = Bun.file(sceneFile);
+          return (await file.exists()) ? new Response(file, { headers }) : new Response(null, { status: 204, headers });
+        },
+        PUT: async (req) => {
+          if (req.headers.get("x-scene") !== sceneId) {
+            return new Response("server now edits " + sceneFile + "; reload this tab", { status: 409 });
+          }
+          try {
+            await Bun.write(sceneFile, await req.text());
+            return new Response(null, { status: 204 });
+          } catch (err) {
+            return new Response(String(err), { status: 500 });
+          }
+        },
+      },
+    },
+  });
+  console.error("[info] editing " + sceneFile);
+  console.error("[info] " + server.url + " (ctrl-c to stop)");
+} catch (err) {
+  console.error("[error] " + err + "; set EXCALIDRAW_PORT to use another port");
+  process.exit(1);
+}
+EOF
+
+if [[ ! -d $APP_DIR/node_modules ]] || ! cmp -s "$APP_DIR/package.json.new" "$APP_DIR/package.json"; then
+    info "installing excalidraw $EXCALIDRAW_VERSION to $APP_DIR"
+    cp "$APP_DIR/package.json.new" "$APP_DIR/package.json"
+    (cd "$APP_DIR" && bun install --silent) || { rm -f "$APP_DIR/package.json"; die "bun install failed"; }
+fi
+rm -f "$APP_DIR/package.json.new"
+
+cd "$APP_DIR"
+rm -rf dist
+bun build index.html --outdir=dist --production --conditions=production >/dev/null || die "build failed"
+export PORT HOST SCENE_FILE
+exec bun server.ts
