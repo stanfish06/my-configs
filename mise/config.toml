@@ -26,6 +26,8 @@ shellcheck = "latest"
 "npm:markdown-toc" = "latest"
 lefthook = "latest"
 # standalone cli tools
+lazygit = "latest"
+yazi = "latest"
 starship = "latest"
 atuin = "latest"
 tree-sitter = "latest"
