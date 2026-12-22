@@ -80,6 +80,10 @@ run = "curl -fsSL https://claude.ai/install.sh | bash -s latest"
 description = "Install/upgrade fx via native installer"
 run = "curl -fsSL https://fx.sh/setup.sh | bash"
 
+[tasks.t3-install]
+description = "Install/upgrade t3code via native installer"
+run = "curl -fsSL https://t3.codes/install.sh | sh"
+
 [tasks.grok-install]
 description = "Install/upgrade grok build via native installer"
 run = "curl -fsSL https://x.ai/cli/install.sh | bash"
